@@ -17,6 +17,7 @@ const app = express();
 const port = 3000;
 const cors = require('cors');
 const lastAccessTimes = {};
+const gatewayHeartbeats = {};  // In-memory store: { communityName: { ...heartbeatData, receivedAt } }
 
 // VERCEL_URL constant
 const VERCEL_URL = process.env.VERCEL_URL || 'http://localhost:3000';
@@ -51,8 +52,8 @@ const generalLimiter = RateLimit({
 });
 
 const strictLimiter = RateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 5, // max 5 attempts per windowMs
+    windowMs: 5 * 60 * 1000, // 5 minutes
+    max: 15, // max 15 attempts per windowMs
     message: 'Too many attempts, please try again later.',
     standardHeaders: true,
     legacyHeaders: false,
@@ -158,8 +159,12 @@ app.use(cors({
     origin: (origin, callback) => {
         // Allow requests with no origin (like mobile apps or curl requests)
         if (!origin) return callback(null, true);
-        
-        if (allowedOrigins.indexOf(origin) !== -1) {
+
+        // Allow same-site requests (custom domains pointing to this server)
+        if (allowedOrigins.indexOf(origin) !== -1 ||
+            origin === 'https://resilive.net' ||
+            origin === 'https://www.resilive.net' ||
+            origin.endsWith('.onrender.com')) {
             callback(null, true);
         } else {
             callback(new Error('Not allowed by CORS'));
@@ -225,10 +230,10 @@ app.use('/api', apiLimiter);
 
 // Apply CSRF protection to all other routes
 app.use((req, res, next) => {
-    if (req.path !== '/api/log-access') {
-        lusca.csrf()(req, res, next);
-    } else {
+    if (req.path === '/api/log-access' || req.path === '/api/gateway/heartbeat') {
         next();
+    } else {
+        lusca.csrf()(req, res, next);
     }
 });
 
@@ -667,8 +672,8 @@ app.post('/api/login', strictLimiter, async (req, res) => {
             }
         });
     } catch (error) {
-        console.error('Login error:', error);
-        res.status(500).json({ error: 'Error during login' });
+        console.error('Login error:', error.message, error.stack);
+        res.status(500).json({ error: 'Error during login', detail: error.message });
     }
 });
 
@@ -1633,6 +1638,50 @@ app.get('/index.html', generalLimiter, (req, res) => {
         return res.redirect('/login.html');
     }
     res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// ── Gateway Diagnostics ─────────────────────────────────────────────────────
+
+/**
+ * Receive heartbeat from a gateway device (Pi).
+ * The gateway POSTs system stats every 30s. Stored in memory keyed by community name.
+ */
+app.post('/api/gateway/heartbeat', requireApiKey, (req, res) => {
+    const { community } = req.body;
+    if (!community) {
+        return res.status(400).json({ error: 'Missing community field' });
+    }
+    gatewayHeartbeats[community] = {
+        ...req.body,
+        receivedAt: Date.now(),
+    };
+    res.status(200).json({ message: 'Heartbeat received' });
+});
+
+/**
+ * Get live diagnostics for a community's gateway.
+ * Returns the latest heartbeat data + online/offline status.
+ */
+app.get('/api/communities/:name/diagnostics', requireAuth, (req, res) => {
+    const communityName = req.params.name;
+    const heartbeat = gatewayHeartbeats[communityName];
+
+    if (!heartbeat) {
+        return res.json({
+            online: false,
+            message: 'No gateway heartbeat received for this community',
+        });
+    }
+
+    const ageMs = Date.now() - heartbeat.receivedAt;
+    const online = ageMs < 90000; // Consider offline if no heartbeat in 90s
+
+    res.json({
+        online,
+        lastSeen: heartbeat.receivedAt,
+        ageSeconds: Math.round(ageMs / 1000),
+        ...heartbeat,
+    });
 });
 
 // Start the server

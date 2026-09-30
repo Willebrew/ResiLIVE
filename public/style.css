@@ -1,4 +1,23 @@
 /********************************************************
+  PREVENT ZOOM ON INPUT FOCUS & DOUBLE-TAP
+*********************************************************/
+input, select, textarea, button {
+    font-size: 16px !important;
+}
+* {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    -ms-text-size-adjust: 100%;
+}
+html, body {
+    touch-action: pan-x pan-y;
+    height: 100%;
+    overflow-x: hidden;
+    position: fixed;
+    width: 100%;
+}
+
+/********************************************************
   COLOR & THEME VARIABLES
 *********************************************************/
 :root {
@@ -740,7 +759,7 @@ h3 {
     width: 85%;
     max-width: 480px;
     color: var(--color-text);
-    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+    box-shadow: none;
     animation: scaleIn 0.3s ease-out;
     overflow: hidden;
 }
@@ -1004,6 +1023,7 @@ h3 {
 .popup-meta-info {
     font-size: 0.8em;
     text-align: center;
+    margin-top: 16px;
     margin-bottom: 10px;
 }
 
@@ -1022,7 +1042,7 @@ h3 {
 .modern-popup {
     border-radius: 12px;
     overflow: hidden;
-    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+    box-shadow: none;
     max-width: 500px;
     width: 90%;
 }
@@ -1318,6 +1338,268 @@ button.address-open-gate-btn.loading::after {
 
 .community-action-menu-positioned {
     position: absolute;
-    z-index: 100; 
+    z-index: 100;
     /* top, left will be set by JS if still needed, or handled by more specific positioning logic if possible */
+}
+
+/********************************************************
+  DIAGNOSTICS PANEL
+*********************************************************/
+
+.diagnostics-content {
+    max-width: 640px;
+}
+
+.diagnostics-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.diagnostics-loading {
+    text-align: center;
+    color: var(--color-text-secondary, #888);
+    padding: 40px 0;
+}
+
+/* Offline notice */
+.diag-offline-notice {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--color-text-secondary, #888);
+}
+.diag-offline-notice svg {
+    margin-bottom: 12px;
+    color: var(--color-text-secondary, #888);
+}
+.diag-offline-notice p {
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin: 0 0 4px 0;
+    color: var(--color-text, #fff);
+}
+.diag-offline-notice span {
+    font-size: 0.85rem;
+}
+
+/* Status card (full width) */
+.diag-card {
+    background: var(--color-bg, #111);
+    border: 1px solid var(--color-border, #333);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.diag-card-status {
+    position: relative;
+    overflow: hidden;
+}
+.diag-card-status.diag-status-online {
+    background: linear-gradient(135deg, rgba(34,197,94,0.08) 0%, var(--color-bg, #111) 60%);
+}
+.diag-card-status.diag-status-offline {
+    background: linear-gradient(135deg, rgba(239,68,68,0.08) 0%, var(--color-bg, #111) 60%);
+}
+.diag-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1.3;
+}
+.diag-status-online .diag-status-badge {
+    background: rgba(34,197,94,0.15);
+    color: #22c55e;
+}
+.diag-status-offline .diag-status-badge {
+    background: rgba(239,68,68,0.15);
+    color: #ef4444;
+}
+
+.diag-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.diag-dot-online {
+    background: #22c55e;
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.5);
+    animation: diag-pulse 2s ease-in-out infinite;
+}
+.diag-dot-offline {
+    background: #ef4444;
+    box-shadow: 0 0 8px rgba(239, 68, 68, 0.4);
+}
+
+@keyframes diag-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
+.diag-card-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.diag-card-extra {
+    text-align: right;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+}
+
+.diag-card-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-secondary, #888);
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
+.diag-card-value {
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: var(--color-text, #fff);
+    line-height: 1.2;
+}
+
+.diag-card-value-sm {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--color-text, #fff);
+}
+
+.diag-card-sub {
+    font-size: 0.75rem;
+    color: var(--color-text-secondary, #888);
+    margin-top: 2px;
+}
+
+/* Row of small cards */
+.diag-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+}
+
+.diag-card-sm {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 12px 14px;
+}
+
+.diag-card-wide {
+    grid-column: span 2;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 12px 14px;
+}
+
+/* Progress bars */
+.diag-bar {
+    width: 100%;
+    height: 4px;
+    background: var(--color-border, #333);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 4px;
+}
+.diag-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--color-primary, #3b82f6);
+    transition: width 0.5s ease;
+}
+
+/* Value colors */
+.diag-val-good { color: #22c55e !important; }
+.diag-val-warn { color: #f59e0b !important; }
+.diag-val-bad { color: #ef4444 !important; }
+
+/* Bar fill colors */
+.diag-bar-fill.diag-val-good { background: #22c55e; }
+.diag-bar-fill.diag-val-warn { background: #f59e0b; }
+.diag-bar-fill.diag-val-bad { background: #ef4444; }
+
+/* WiFi bars */
+.diag-wifi-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 20px;
+    margin: 4px 0;
+}
+.diag-wifi-bar {
+    width: 5px;
+    border-radius: 1px;
+    background: var(--color-border, #333);
+    transition: background 0.3s;
+}
+.diag-wifi-bar:nth-child(1) { height: 5px; }
+.diag-wifi-bar:nth-child(2) { height: 10px; }
+.diag-wifi-bar:nth-child(3) { height: 15px; }
+.diag-wifi-bar:nth-child(4) { height: 20px; }
+.diag-wifi-bar.diag-wifi-active { background: #22c55e; }
+
+/* Tag status badges */
+.diag-tag-granted { color: #22c55e !important; }
+.diag-tag-denied { color: #ef4444 !important; }
+
+/* Diagnostics responsive */
+@media (min-width: 601px) {
+    .diagnostics-content {
+        width: 90%;
+        max-width: 640px;
+    }
+}
+@media (max-width: 600px) {
+    .diagnostics-content {
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
+        border-radius: 0;
+        min-height: 100vh;
+    }
+    .diagnostics-content .popup-body {
+        max-height: calc(100vh - 70px);
+        max-height: calc(100dvh - 70px);
+    }
+    .diag-row {
+        grid-template-columns: 1fr 1fr;
+    }
+    .diag-card-wide {
+        grid-column: span 2;
+    }
+    .diag-card-status {
+        flex-wrap: wrap;
+    }
+    .diag-card-extra {
+        width: 100%;
+        text-align: left;
+        align-items: flex-start;
+        margin-top: 4px;
+        padding-top: 8px;
+        border-top: 1px solid var(--color-border, #333);
+    }
+}
+@media (max-width: 380px) {
+    .diag-row {
+        grid-template-columns: 1fr;
+    }
+    .diag-card-wide {
+        grid-column: span 1;
+    }
 }

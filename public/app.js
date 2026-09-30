@@ -282,6 +282,18 @@ function setupUIEventListeners() {
         showUsersBtn.addEventListener('click', showUsersPopup);
     }
 
+    // Hook up Show Diagnostics button
+    const showDiagnosticsBtn = document.getElementById('showDiagnosticsBtn');
+    if (showDiagnosticsBtn) {
+        showDiagnosticsBtn.addEventListener('click', () => {
+            showDiagnostics(selectedCommunity ? selectedCommunity.name : '');
+        });
+    }
+    const closeDiagnosticsBtn = document.getElementById('closeDiagnosticsPopupBtn');
+    if (closeDiagnosticsBtn) {
+        closeDiagnosticsBtn.addEventListener('click', closeDiagnostics);
+    }
+
     // Hook up Add Address button
     const addAddressBtn = document.getElementById('addAddressBtn');
     if (addAddressBtn) {
@@ -1049,12 +1061,15 @@ function showUsersPopup() {
  * Closes the log popup and clears the log update interval and auto-close timeout.
  */
 function closeLogPopup() {
-    if (window.logPopupTimeout) { clearTimeout(window.logPopupTimeout); } // Clear auto-close timeout
+    if (window.logPopupTimeout) { clearTimeout(window.logPopupTimeout); }
     const logPopupEl = document.getElementById('logPopup');
-    if (logPopupEl) logPopupEl.classList.remove('popup-visible'); // CSP Refactor
+    if (logPopupEl) logPopupEl.classList.remove('popup-visible');
     if (window.logUpdateInterval) {
-        clearInterval(window.logUpdateInterval); // Clear any potential polling interval
+        clearInterval(window.logUpdateInterval);
     }
+    // Clear content so next open shows skeletons + stagger animation
+    const logContent = document.getElementById('logContent');
+    if (logContent) logContent.innerHTML = '';
 }
 
 /**
@@ -1065,11 +1080,260 @@ function closeUsersPopup() {
     if (usersPopupEl) usersPopupEl.classList.remove('popup-visible'); // CSP Refactor
 }
 
+// ── Gateway Diagnostics ─────────────────────────────────────────────────────
+
+function showDiagnostics(communityName) {
+    if (!communityName) {
+        alert('No community selected');
+        return;
+    }
+    if (window.diagUpdateInterval) clearInterval(window.diagUpdateInterval);
+
+    const popup = document.getElementById('diagnosticsPopup');
+    const title = document.getElementById('diagnosticsPopupTitle');
+    if (title) title.innerHTML = `
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M3 3a1 1 0 000 2v8a2 2 0 002 2h2.586l-1.293 1.293a1 1 0 101.414 1.414L10 15.414l2.293 2.293a1 1 0 001.414-1.414L12.414 15H15a2 2 0 002-2V5a1 1 0 100-2H3zm11.707 4.707a1 1 0 00-1.414-1.414L10 9.586 8.707 8.293a1 1 0 00-1.414 0l-2 2a1 1 0 101.414 1.414L8 10.414l1.293 1.293a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+        </svg>
+        ${communityName} - Gateway Diagnostics`;
+    if (popup) popup.classList.add('popup-visible');
+
+    // Show skeleton loading on open
+    const diagContent = document.getElementById('diagnosticsContent');
+    if (diagContent && !diagContent.querySelector('.diag-card')) {
+        diagContent.innerHTML = `
+            <div class="diag-skeleton-card diag-skeleton-wide"></div>
+            <div class="diag-skeleton-row">
+                <div class="diag-skeleton-card"></div>
+                <div class="diag-skeleton-card"></div>
+                <div class="diag-skeleton-card"></div>
+            </div>
+            <div class="diag-skeleton-row">
+                <div class="diag-skeleton-card"></div>
+                <div class="diag-skeleton-card"></div>
+                <div class="diag-skeleton-card"></div>
+            </div>
+            <div class="diag-skeleton-row">
+                <div class="diag-skeleton-card"></div>
+                <div class="diag-skeleton-card diag-skeleton-2col"></div>
+            </div>`;
+    }
+    updateDiagnostics(communityName);
+
+    window.diagUpdateInterval = setInterval(() => {
+        const el = document.getElementById('diagnosticsPopup');
+        if (el && el.classList.contains('popup-visible')) {
+            updateDiagnostics(communityName);
+        } else {
+            if (window.diagUpdateInterval) clearInterval(window.diagUpdateInterval);
+        }
+    }, 5000);
+}
+
+function closeDiagnostics() {
+    if (window.diagUpdateInterval) clearInterval(window.diagUpdateInterval);
+    const popup = document.getElementById('diagnosticsPopup');
+    if (popup) popup.classList.remove('popup-visible');
+    // Clear content so next open shows skeletons
+    const diagContent = document.getElementById('diagnosticsContent');
+    if (diagContent) diagContent.innerHTML = '';
+}
+
+async function updateDiagnostics(communityName) {
+    try {
+        const res = await fetch(`/api/communities/${encodeURIComponent(communityName)}/diagnostics`);
+        if (res.ok) {
+            const data = await res.json();
+            renderDiagnostics(data);
+        }
+    } catch (err) {
+        console.error('Error fetching diagnostics:', err);
+    }
+}
+
+function renderDiagnostics(d) {
+    const container = document.getElementById('diagnosticsContent');
+    if (!container) return;
+
+    // Track previous state for smooth transitions
+    const wasOffline = !!container.querySelector('.diag-offline-notice');
+    const wasSkeleton = !!container.querySelector('.diag-skeleton-card');
+    const needsTransition = wasOffline || wasSkeleton;
+
+    if (!d.online && !d.uptime) {
+        // Only update if not already showing offline notice
+        if (!wasOffline) {
+            container.innerHTML = `
+                <div class="diag-offline-notice diag-fadein">
+                    <svg width="48" height="48" viewBox="0 0 20 20" fill="currentColor" opacity="0.3">
+                        <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
+                    </svg>
+                    <p>No gateway connected to this community</p>
+                    <span>The gateway device has not sent a heartbeat yet.</span>
+                </div>`;
+        }
+        return;
+    }
+
+    const online = d.online;
+    const statusClass = online ? 'diag-status-online' : 'diag-status-offline';
+    const statusText = online ? 'Online' : 'Offline';
+    const statusDot = online ? 'diag-dot-online' : 'diag-dot-offline';
+
+    const uptimeStr = d.uptime || '-';
+    const cpuPct = d.cpu != null ? d.cpu : null;
+    const memUsed = d.memUsedMb != null ? d.memUsedMb : null;
+    const memTotal = d.memTotalMb != null ? d.memTotalMb : null;
+    const memPct = (memUsed != null && memTotal) ? Math.round((memUsed / memTotal) * 100) : null;
+    const diskUsed = d.diskUsedGb != null ? d.diskUsedGb : null;
+    const diskTotal = d.diskTotalGb != null ? d.diskTotalGb : null;
+    const diskPct = d.diskPct != null ? d.diskPct : null;
+    const wifiSignal = d.wifiSignalDbm != null ? d.wifiSignalDbm : null;
+    const wifiSsid = d.wifiSsid || '';
+    const lastTag = d.lastTag || null;
+    const lastTagTime = d.lastTagTime || null;
+    const lastTagStatus = d.lastTagStatus || '';
+    const firestoreStatus = d.firestoreConnected ? 'Connected' : 'Disconnected';
+    const firestoreClass = d.firestoreConnected ? 'diag-val-good' : 'diag-val-bad';
+    const pendingLogs = d.pendingLogs != null ? d.pendingLogs : '-';
+    const pendingClass = (d.pendingLogs > 0) ? 'diag-val-warn' : 'diag-val-good';
+    const serialStatus = d.serialConnected ? 'Connected' : 'Disconnected';
+    const serialClass = d.serialConnected ? 'diag-val-good' : 'diag-val-bad';
+    const hostname = d.hostname || '-';
+    const ip = d.ip || '-';
+
+    // WiFi signal quality mapping
+    let wifiQuality = '-';
+    let wifiClass = 'diag-val-good';
+    let wifiBars = 0;
+    if (wifiSignal != null) {
+        if (wifiSignal >= -50) { wifiQuality = 'Excellent'; wifiBars = 4; wifiClass = 'diag-val-good'; }
+        else if (wifiSignal >= -60) { wifiQuality = 'Good'; wifiBars = 3; wifiClass = 'diag-val-good'; }
+        else if (wifiSignal >= -70) { wifiQuality = 'Fair'; wifiBars = 2; wifiClass = 'diag-val-warn'; }
+        else { wifiQuality = 'Weak'; wifiBars = 1; wifiClass = 'diag-val-bad'; }
+    }
+
+    // CPU color
+    let cpuClass = 'diag-val-good';
+    if (cpuPct != null) {
+        if (cpuPct > 80) cpuClass = 'diag-val-bad';
+        else if (cpuPct > 50) cpuClass = 'diag-val-warn';
+    }
+
+    // Memory color
+    let memClass = 'diag-val-good';
+    if (memPct != null) {
+        if (memPct > 85) memClass = 'diag-val-bad';
+        else if (memPct > 65) memClass = 'diag-val-warn';
+    }
+
+    // Last tag time formatting
+    let lastTagTimeStr = '-';
+    if (lastTagTime) {
+        const ago = Math.round((Date.now() - lastTagTime) / 1000);
+        if (ago < 60) lastTagTimeStr = `${ago}s ago`;
+        else if (ago < 3600) lastTagTimeStr = `${Math.floor(ago / 60)}m ago`;
+        else lastTagTimeStr = `${Math.floor(ago / 3600)}h ago`;
+    }
+
+    const lastTagStatusClass = lastTagStatus === 'granted' ? 'diag-tag-granted' : (lastTagStatus === 'denied' ? 'diag-tag-denied' : '');
+
+    const cardsHtml = `
+        <div class="diag-card diag-card-status ${statusClass}">
+            <div class="diag-card-body">
+                <span class="diag-card-label">Gateway Status</span>
+                <span class="diag-status-badge"><span class="diag-dot ${statusDot}"></span>${statusText}</span>
+                <span class="diag-card-sub">${hostname} &bull; ${ip}</span>
+            </div>
+            <div class="diag-card-extra">
+                <span class="diag-card-label">Uptime</span>
+                <span class="diag-card-value-sm">${uptimeStr}</span>
+            </div>
+        </div>
+
+        <div class="diag-row">
+            <div class="diag-card diag-card-sm">
+                <span class="diag-card-label">CPU</span>
+                <span class="diag-card-value ${cpuClass}">${cpuPct != null ? cpuPct + '%' : '-'}</span>
+                <div class="diag-bar"><div class="diag-bar-fill ${cpuClass}" data-width="${cpuPct || 0}"></div></div>
+            </div>
+            <div class="diag-card diag-card-sm">
+                <span class="diag-card-label">Memory</span>
+                <span class="diag-card-value ${memClass}">${memPct != null ? memPct + '%' : '-'}</span>
+                <div class="diag-bar"><div class="diag-bar-fill ${memClass}" data-width="${memPct || 0}"></div></div>
+                <span class="diag-card-sub">${memUsed != null ? memUsed + ' / ' + memTotal + ' MB' : ''}</span>
+            </div>
+            <div class="diag-card diag-card-sm">
+                <span class="diag-card-label">Disk</span>
+                <span class="diag-card-value">${diskPct != null ? diskPct + '%' : '-'}</span>
+                <div class="diag-bar"><div class="diag-bar-fill" data-width="${diskPct || 0}"></div></div>
+                <span class="diag-card-sub">${diskUsed != null ? diskUsed + ' / ' + diskTotal + ' GB' : ''}</span>
+            </div>
+        </div>
+
+        <div class="diag-row">
+            <div class="diag-card diag-card-sm">
+                <span class="diag-card-label">WiFi</span>
+                <div class="diag-wifi-bars">
+                    ${[1,2,3,4].map(i => `<span class="diag-wifi-bar ${i <= wifiBars ? 'diag-wifi-active' : ''}"></span>`).join('')}
+                </div>
+                <span class="diag-card-value-sm ${wifiClass}">${wifiQuality}</span>
+                <span class="diag-card-sub">${wifiSsid}${wifiSignal != null ? ' (' + wifiSignal + ' dBm)' : ''}</span>
+            </div>
+            <div class="diag-card diag-card-sm">
+                <span class="diag-card-label">Firestore</span>
+                <span class="diag-card-value-sm ${firestoreClass}">${firestoreStatus}</span>
+            </div>
+            <div class="diag-card diag-card-sm">
+                <span class="diag-card-label">Serial Port</span>
+                <span class="diag-card-value-sm ${serialClass}">${serialStatus}</span>
+            </div>
+        </div>
+
+        <div class="diag-row">
+            <div class="diag-card diag-card-sm">
+                <span class="diag-card-label">Pending Logs</span>
+                <span class="diag-card-value ${pendingClass}">${pendingLogs}</span>
+                <span class="diag-card-sub">Queued for retry</span>
+            </div>
+            <div class="diag-card diag-card-wide">
+                <span class="diag-card-label">Last Tag Read</span>
+                <span class="diag-card-value-sm ${lastTagStatusClass}">${lastTag || '-'}</span>
+                <span class="diag-card-sub">${lastTagTimeStr}${lastTagStatus ? ' &bull; ' + lastTagStatus : ''}</span>
+            </div>
+        </div>
+    `;
+
+    // If transitioning from skeleton/offline, fade in the new content
+    container.innerHTML = cardsHtml;
+    if (needsTransition) {
+        container.classList.add('diag-fadein');
+        // Remove class after animation so it doesn't replay on next update
+        container.addEventListener('animationend', () => {
+            container.classList.remove('diag-fadein');
+        }, { once: true });
+    }
+
+    // Set bar widths via JS to avoid CSP inline style violations
+    container.querySelectorAll('.diag-bar-fill[data-width]').forEach(el => {
+        el.style.width = el.dataset.width + '%';
+    });
+}
+
 /**
  * Fetches and updates logs for a specific community.
  * @param {string} communityName - The name of the community.
  */
 async function updateLogs(communityName) {
+    const logContent = document.getElementById('logContent');
+    // Show skeletons only on first load (when empty)
+    if (logContent && logContent.children.length === 0) {
+        let skeletonHtml = '';
+        for (let i = 0; i < 8; i++) {
+            skeletonHtml += '<div class="log-skeleton"><span class="log-skeleton-bar sk-time"></span><span class="log-skeleton-bar sk-name"></span><span class="log-skeleton-bar sk-action"></span></div>';
+        }
+        logContent.innerHTML = skeletonHtml;
+    }
     try {
         const response = await fetch(`/api/communities/${encodeURIComponent(communityName)}/logs`);
         if (response.ok) {
@@ -1084,88 +1348,116 @@ async function updateLogs(communityName) {
 }
 
 /**
- * Displays logs in the UI.
- * @param {Array<Object>} logs - The logs to display.
+ * Creates a unique key for a log entry to enable diffing.
+ */
+function logEntryKey(log) {
+    return `${log.timestamp}|${log.player}|${log.action}`;
+}
+
+/**
+ * Builds a log entry DOM element.
+ */
+function createLogEntry(log, animate) {
+    const logEntry = document.createElement('div');
+    logEntry.className = 'log-entry' + (animate ? ' log-entry-fadein' : '');
+
+    // Format timestamp
+    const date = new Date(log.timestamp);
+    const timeOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true };
+    const dateOptions = { month: 'short', day: 'numeric' };
+    const time = date.toLocaleTimeString('en-US', timeOptions);
+    const dateStr = date.toLocaleDateString('en-US', dateOptions);
+    const timestamp = `${dateStr} ${time}`;
+
+    let actionClass = 'action-allowed';
+    if (log.action && typeof log.action === 'string' && log.action.toLowerCase().includes("denied")) {
+        actionClass = 'action-denied';
+        logEntry.classList.add('action-denied');
+    }
+
+    const actionText = (typeof log.action === 'string' || typeof log.action === 'number') ? String(log.action) : '(empty action)';
+    const isLongEntry = actionText.length > 60;
+    const isMobile = window.innerWidth <= 768;
+    const needsExpander = isLongEntry && !isMobile;
+
+    if (needsExpander) logEntry.classList.add('expandable');
+
+    const timestampSpan = document.createElement('span');
+    timestampSpan.className = 'timestamp';
+    timestampSpan.textContent = timestamp;
+
+    const playerSpan = document.createElement('span');
+    playerSpan.className = 'player';
+    playerSpan.textContent = log.player;
+
+    const actionSpan = document.createElement('span');
+    actionSpan.className = `action ${actionClass} ${isLongEntry ? 'truncated' : ''}`;
+    actionSpan.textContent = actionText;
+
+    logEntry.appendChild(timestampSpan);
+    logEntry.appendChild(playerSpan);
+    logEntry.appendChild(actionSpan);
+
+    if (needsExpander) {
+        const expandIndicator = document.createElement('span');
+        expandIndicator.className = 'expand-indicator';
+        expandIndicator.innerHTML = '<svg width="12" height="12" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>';
+        logEntry.appendChild(expandIndicator);
+        logEntry.addEventListener('click', function() {
+            this.classList.toggle('expanded');
+        });
+    }
+
+    logEntry.dataset.logKey = logEntryKey(log);
+    return logEntry;
+}
+
+/**
+ * Displays logs in the UI. On first load, animates all entries with stagger.
+ * On refresh, only animates newly appeared entries at the top.
  */
 function displayLogs(logs) {
     const logContent = document.getElementById('logContent');
-    logContent.innerHTML = '';
 
     // Sort logs descending by timestamp
     logs.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
-    logs.forEach(log => {
-        const logEntry = document.createElement('div');
-        logEntry.className = 'log-entry';
-        
-        // Format timestamp more compactly
-        const date = new Date(log.timestamp);
-        const timeOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true };
-        const dateOptions = { month: 'short', day: 'numeric' };
-        const time = date.toLocaleTimeString('en-US', timeOptions);
-        const dateStr = date.toLocaleDateString('en-US', dateOptions);
-        const timestamp = `${dateStr} ${time}`;
-        
-        let actionClass = 'action-allowed'; // Default to allowed (green)
-        // Ensure log.action exists and is a string before calling toLowerCase()
-        if (log.action && typeof log.action === 'string' && log.action.toLowerCase().includes("denied")) {
-            actionClass = 'action-denied'; // Set to denied (red) if applicable
-            logEntry.classList.add('action-denied'); // Add class to entry for bar color
-        }
+    const isFirstLoad = !logContent.querySelector('.log-entry');
 
-        // Ensure log.action is a string for safe display in innerHTML; display number as is.
-        const actionText = (typeof log.action === 'string' || typeof log.action === 'number') ? String(log.action) : '(empty action)';
-        
-        // Escape HTML to prevent XSS and preserve text
-        const escapeHtml = (text) => {
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        };
-        
-        // Check if action text is long (more than 60 characters - reduced for better UX)
-        const isLongEntry = actionText.length > 60;
-        // Only add expander on desktop (screens wider than 768px)
-        const isMobile = window.innerWidth <= 768;
-        const needsExpander = isLongEntry && !isMobile;
+    if (isFirstLoad) {
+        // First load: clear skeletons, stagger-animate all entries
+        logContent.innerHTML = '';
+        logs.forEach((log, idx) => {
+            const el = createLogEntry(log, true);
+            el.style.animationDelay = (idx * 30) + 'ms';
+            logContent.appendChild(el);
+        });
+    } else {
+        // Refresh: diff against existing entries
+        const existingKeys = new Set();
+        logContent.querySelectorAll('.log-entry').forEach(el => {
+            existingKeys.add(el.dataset.logKey);
+        });
 
-        // Add expandable class if needed
-        if (needsExpander) {
-            logEntry.classList.add('expandable');
-        }
+        // Find new entries (ones not already in the DOM)
+        const newLogs = logs.filter(log => !existingKeys.has(logEntryKey(log)));
 
-        // Create elements instead of using innerHTML for better control
-        const timestampSpan = document.createElement('span');
-        timestampSpan.className = 'timestamp';
-        timestampSpan.textContent = timestamp;
-        
-        const playerSpan = document.createElement('span');
-        playerSpan.className = 'player';
-        playerSpan.textContent = log.player;
-        
-        const actionSpan = document.createElement('span');
-        actionSpan.className = `action ${actionClass} ${isLongEntry ? 'truncated' : ''}`;
-        actionSpan.textContent = actionText;
-        
-        logEntry.appendChild(timestampSpan);
-        logEntry.appendChild(playerSpan);
-        logEntry.appendChild(actionSpan);
-        
-        // Add expand indicator if needed
-        if (needsExpander) {
-            const expandIndicator = document.createElement('span');
-            expandIndicator.className = 'expand-indicator';
-            expandIndicator.innerHTML = '<svg width="12" height="12" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>';
-            logEntry.appendChild(expandIndicator);
-            
-            // Add click handler
-            logEntry.addEventListener('click', function() {
-                this.classList.toggle('expanded');
+        if (newLogs.length > 0) {
+            // Insert new entries at the top with animation
+            const fragment = document.createDocumentFragment();
+            newLogs.forEach(log => {
+                fragment.appendChild(createLogEntry(log, true));
             });
+            logContent.insertBefore(fragment, logContent.firstChild);
+
+            // Remove excess entries from the bottom to keep list size consistent
+            const maxEntries = logs.length;
+            while (logContent.querySelectorAll('.log-entry').length > maxEntries) {
+                const entries = logContent.querySelectorAll('.log-entry');
+                entries[entries.length - 1].remove();
+            }
         }
-        
-        logContent.appendChild(logEntry);
-    });
+    }
 }
 
 /**
