@@ -1,6 +1,6 @@
 {
   "name": "resi_live",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "A web application designed to control user access to communities",
   "main": "server.js",
   "engines": {
