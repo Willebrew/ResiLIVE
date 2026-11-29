@@ -1603,6 +1603,11 @@ app.put('/api/user/theme', requireAuth, async (req, res) => {
     }
 });
 
+// Lightweight health check for hosting platforms and uptime monitors
+app.get('/health', (req, res) => {
+    res.json({ status: 'ok', version: '0.0.9' });
+});
+
 // Route to serve the main API data file
 app.get('/api', generalLimiter, requireApiKey, async (req, res) => {
     try {
